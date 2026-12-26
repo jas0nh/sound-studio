@@ -9,7 +9,9 @@ if [[ ! -d .local/mrt/.git ]]; then
   git -C .local/mrt checkout --detach "$revision"
 fi
 [[ $(git -C .local/mrt rev-parse HEAD) == "$revision" ]] || { echo 'Unexpected .local/mrt version'; exit 1; }
-export NO_BROWSER=1 MRT_BACKEND=mlx MRT_MODELS=mrt2_small MRT_MODEL_SIZE=mrt2_small
+model=${MRT_MODEL_SIZE:-mrt2_base}
+case "$model" in mrt2_base|mrt2_small) ;; *) exit 2 ;; esac
+export NO_BROWSER=1 MRT_BACKEND=mlx MRT_MODELS="$model" MRT_MODEL_SIZE="$model"
 export MAGENTA_HOME="$PWD/.local/models" HF_HOME="$PWD/.local/hf"
 export UV_CACHE_DIR="$PWD/.local/uv" PORT=8048
 export ALLOWED_ORIGINS="http://127.0.0.1:3210,http://localhost:3210,http://127.0.0.1:8048"

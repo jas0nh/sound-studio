@@ -134,7 +134,7 @@ export class Studio {
     ))
     this.onStatus('buffer')
     this.waitForStream()
-    ws.onopen = () => this.send({ setup: { model: 'models/mrt2_small' } })
+    ws.onopen = () => this.send({ setup: { model: 'models/' + this.mrtModel } })
     ws.onmessage = ({ data }) => {
       if (this.ws !== ws) return
       const msg = JSON.parse(data)
@@ -183,6 +183,8 @@ export class Studio {
     this.next += buffer.duration
   }
   async play() {
+    clearTimeout(this.releaseTimer)
+    if (this.engine === 'mrt' && !this.input) await this.ensureMrt(this.mrtModel)
     const c = this.init()
     await c.resume()
     this.playing = true
@@ -219,10 +221,13 @@ export class Studio {
     this.playing = false
     clearTimeout(this.watchdog)
     if (this.ready) this.send({ playbackControl: 'PAUSE' })
+    clearTimeout(this.releaseTimer)
+    if (this.ws) this.releaseTimer = setTimeout(() => this.reset(), 60000)
     return this.c?.suspend()
   }
   reset() {
     this.pause()
+    clearTimeout(this.releaseTimer)
     clearTimeout(this.styleTimer)
     this.styleTimer = null
     this.ready = false

@@ -22,19 +22,20 @@ npm start
 
 ### MRT2 实时音源
 
-需要本机生成音乐时，在本机页面的音源菜单点击 **MRT2 Small** 即可直接启动并自动切换（日志写入 `.local/mrt.log`），也可以在另一个终端手动启动 Apple Silicon 版 MRT2：
+需要本机生成音乐时，在本机页面的音源菜单点击 **MRT2 Base**（高品质）或 **MRT2 Small**（低负载） 即可直接启动并自动切换（日志写入 `.local/mrt.log`），也可以在另一个终端手动启动 Apple Silicon 版 MRT2：
 
 ```sh
-npm run mrt
+npm run mrt # Base
+MRT_MODEL_SIZE=mrt2_small npm run mrt # 如需手动使用 Small，改用这一条
 ```
 
-首次启动需要联网、Git、uv 和 Python 3.12。脚本使用项目下的虚拟环境和缓存，模型权重约 1 GB。启动后刷新页面，或点击作品名下的音源菜单，选择 MRT2 Small。网页和模型分别只监听 127.0.0.1 的 3210 和 8048 端口。前台运行时各按 Ctrl+C 停止。未启动模型时页面直接使用本地合成器。
+首次启动需要联网、Git、uv 和 Python 3.12。脚本使用项目下的虚拟环境和缓存，Base 权重约 2.8 GB，Small 约 0.46 GB，共用约 0.58 GB 文本资源。网页启动的服务一次只加载一个型号，暂停约 1 分钟后断开流，连续空闲约 10 分钟后释放模型。原页面再次播放时自动加载。手动启动的服务需先自行停止才能切换型号。网页和模型分别只监听 127.0.0.1 的 3210 和 8048 端口。前台运行时各按 Ctrl+C 停止。本机每次打开页面默认选中 MRT2 Base，首次播放时按需启动。局域网页面默认使用本地合成器。
 
 ## 声音与交互
 
 | 音源 | 实际控制 |
 | --- | --- |
-| MRT2 Small | [Magenta 上游](https://github.com/magenta/self-hosted-lyria-rt-alternative/tree/19ac8a6606773c6a3af460b42d46b4f3981bf5da) 的 MLX 服务。支持四角风格混合、8 套曲风预设、10 种乐器、5 种环境氛围、最多 4 条自由英文提示词及实时 `guidance` / `temperature` 调控。拖动时每 160 ms 最多更新一次。音乐生成与播放缓冲会使风格变化稍有延迟。 |
+| MRT2 Base / Small | [Magenta 上游](https://github.com/magenta/self-hosted-lyria-rt-alternative/tree/19ac8a6606773c6a3af460b42d46b4f3981bf5da) 的 MLX 服务。支持四角风格混合、8 套曲风预设、10 种乐器、5 种环境氛围、最多 4 条自由英文提示词及实时 `guidance` / `temperature` 调控。拖动时每 160 ms 最多更新一次。音乐生成与播放缓冲会使风格变化稍有延迟。 |
 | 本地合成器 | 8 套曲风和弦进行与音阶、10 种独立乐器声部（支持后台按需加载本地 FluidR3 GM 采样音源，加载前先以增强 Web Audio 合成发声）及独立程序化氛围层（雨声/黑胶底噪/晚风/深夜/暖感长垫）。点击 BPM 可调节 55–160 的速度。 |
 | 本地音频 | 导入浏览器能解码、大小不超过 150 MB 的音频，循环播放。音频只在浏览器处理。导入后支持混音及环境氛围叠加。 |
 
@@ -84,7 +85,7 @@ npm run check:browser
 
 浏览器测试需要本机 Google Chrome，使用 Playwright Core 检查响应式布局、触屏、连续对话、撤销重做、WebSocket 权重变化、输出电平、暂停恢复、WAV 导出与回读，以及 80 Hz 测试信号的实际 EQ 响应。测试重新生成截图，临时音频仅放在忽略的 `.local/` 中。无 MRT2 时只测试合成器和文件路径。
 
-本机已实测 Apple GPU / MLX 0.32.1、MRT2 Small、Web Audio 和 Chrome 移动尺寸模拟。无云端密钥，两个对话适配器只用本地响应样本做契约测试。未接入旧版托管 Lyria，也未部署到云端。
+本机已实测 Apple GPU / MLX 0.32.1、MRT2 Base / Small、Web Audio 和 Chrome 移动尺寸模拟。无云端密钥，两个对话适配器只用本地响应样本做契约测试。未接入旧版托管 Lyria，也未部署到云端。
 
 ## 来源
 

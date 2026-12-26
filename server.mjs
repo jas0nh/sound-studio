@@ -1,5 +1,5 @@
 import { loadedQwen, runQwen } from './ollama.mjs'
-import { mrtStatus, startMrt } from './mrt.mjs'
+import { defaultController } from './mrt.mjs'
 import { catalog } from './catalogs.mjs'
 import { restore, planModels, begin, finish, disconnect, chatgpt } from './chatgpt.mjs'
 import { execFile } from 'node:child_process'
@@ -137,7 +137,7 @@ async function command(req, lanHost) {
 
 async function config(lanHost, mrt) {
   if (lanHost) return { mrt: 'local-only', ark: false, agy: false, chatgpt: false, lan: true }
-  return { mrt: await mrt.status(), ollama: true, ark: arkEnabled, agy: Boolean(env.SOUND_STUDIO_AGY), chatgpt: planModels().length > 0 }
+  return { mrt: await mrt.status(), mrtModel: mrt.model?.(), ollama: true, ark: arkEnabled, agy: Boolean(env.SOUND_STUDIO_AGY), chatgpt: planModels().length > 0 }
 }
 
 const mime = { js: 'text/javascript', css: 'text/css', html: 'text/html', svg: 'image/svg+xml', json: 'application/json', bin: 'application/octet-stream' }
@@ -184,7 +184,8 @@ async function serve(req, res, lanHost, mrt) {
       if (lanHost) throw error(403, 'MRT2 仅限在服务器本机启动。')
       if (req.headers['content-type']?.split(';')[0] !== 'application/json' || req.headers.origin !== scheme + host)
         throw error(403, '请从本机页面操作')
-      return json(res, await mrt.start())
+      const model = new URL(req.url, scheme + host).searchParams.get('model')
+      return json(res, await mrt.start(model || undefined))
     }
     if (req.method === 'POST' && path === '/api/command') return json(res, await command(req, lanHost))
     if (req.method !== 'GET') throw error(405, 'Method not allowed')
@@ -219,7 +220,7 @@ async function serve(req, res, lanHost, mrt) {
   }
 }
 
-export function createStudioServer({ lanHost, tls, mrt = { status: mrtStatus, start: startMrt } } = {}) {
+export function createStudioServer({ lanHost, tls, mrt = defaultController } = {}) {
   if (lanHost && (!isIPv4(lanHost) || !/^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(lanHost)))
     throw new Error('SOUND_STUDIO_LAN_HOST must be a private IPv4 address assigned to this machine')
   const handle = (req, res) => serve(req, res, lanHost, mrt)

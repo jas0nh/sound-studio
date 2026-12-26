@@ -25,7 +25,7 @@ const clock = (secs) =>
   [Math.floor(secs / 60), Math.floor(secs % 60)].map((n) => String(n).padStart(2, '0')).join(':')
 const names = {
   synth: '本地合成器',
-  mrt: 'MRT2 Small',
+  mrt: 'MRT2 Base',
   file: '本地音频',
   local: '快捷指令',
   ark: 'Ark',
@@ -54,9 +54,7 @@ let recordingUrl,
   recordingInfo,
   fileName,
   busy = false,
-  waiting = false,
-  mrtPollTimer = null,
-  wantMrt = false
+  waiting = false
 function toast(msg) {
   clearTimeout(toastTimer)
   $('#toast').textContent = msg
@@ -289,6 +287,7 @@ async function run(action) {
   try {
     await action()
   } catch (e) {
+    if (e.mrt) return toast(e.message)
     console.error(e)
     toast('音频操作失败，请检查浏览器权限和文件格式。')
   } finally {
@@ -689,7 +688,6 @@ $('#scoreUseFile').onclick = async () => {
 
 async function select(engine, force = false) {
   chosen = true
-  if (engine !== 'mrt') wantMrt = false
   if (studio.engine === engine && !force) return
   await run(async () => {
     const live = studio.playing
@@ -728,85 +726,70 @@ async function refresh(auto) {
   } catch {
     config = {}
   }
-  if (auto && !chosen && config.mrt === 'ready') {
+  if (auto && !chosen && config.mrt && !config.lan) {
+    setMrtModel('mrt2_base')
     studio.engine = 'mrt'
     render()
   }
-  if (config.mrt === 'loading' && auto) setTimeout(() => refresh(true), 3000)
 }
-function pollMrt() {
-  clearTimeout(mrtPollTimer)
-  mrtPollTimer = setTimeout(async () => {
+const mrtNames = { mrt2_base: 'MRT2 Base', mrt2_small: 'MRT2 Small' }
+function setMrtModel(model = 'mrt2_base') {
+  studio.mrtModel = model
+  names.mrt = mrtNames[model]
+}
+async function ensureMrt(model) {
+  const fail = message => Object.assign(new Error(message), { mrt: true })
+  const response = await fetch('/api/mrt/start?model=' + model, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+  const data = await response.json()
+  if (!response.ok) throw fail(data.error || '无法启动 MRT2')
+  if (data.status === 'ready') return
+  toast('正在加载 ' + mrtNames[model] + '…')
+  for (let i = 0; i < 300; i++) {
+    await new Promise(resolve => setTimeout(resolve, 2000))
     await refresh(false)
-    if (config.mrt === 'ready') {
-      if (wantMrt && studio.engine !== 'mrt') {
-        wantMrt = false
-        await select('mrt')
-        toast('MRT2 Small 已就绪，已切换为当前音源。')
-      } else if (wantMrt) {
-        wantMrt = false
-      } else {
-        toast('MRT2 Small 已就绪，可在音源菜单切换。')
-      }
-    } else if (config.mrt === 'loading') {
-      pollMrt()
-    } else {
-      wantMrt = false
-      toast('MRT2 Small 启动失败，请查看 .local/mrt.log。')
-    }
-  }, 2000)
-}
-async function startMrt() {
-  wantMrt = true
-  toast('正在启动 MRT2 Small，模型加载完成后将自动切换…')
-  try {
-    const response = await fetch('/api/mrt/start', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}',
-    })
-    const data = await response.json().catch(() => ({}))
-    if (!response.ok) {
-      wantMrt = false
-      toast(data.error || '未能启动 MRT2 Small，请检查本机服务。')
-      return
-    }
-    config.mrt = data.status
-    if (data.status === 'ready') {
-      wantMrt = false
-      await select('mrt')
-      toast('MRT2 Small 已就绪，已切换为当前音源。')
-    } else {
-      pollMrt()
-    }
-  } catch {
-    wantMrt = false
-    toast('未能启动 MRT2 Small，请检查本机服务。')
+    if (config.mrt === 'ready' && config.mrtModel === model) return
+    if (config.mrt === 'failed' || config.mrt === 'offline') break
   }
+  throw fail('加载失败，可重试或切换型号。日志见 .local/mrt.log')
+}
+studio.ensureMrt = ensureMrt
+function chooseMrt(model) {
+  chosen = true
+  return run(async () => {
+    const live = studio.playing
+    if (studio.engine === 'mrt' && studio.mrtModel !== model) {
+      if (studio.recording) return toast('请先结束录音再切换模型。')
+      studio.reset()
+      // Give the server time to unregister this tab's stream.
+      await new Promise(resolve => setTimeout(resolve, 500))
+    }
+    await ensureMrt(model)
+    if (studio.engine !== 'mrt') studio.reset()
+    setMrtModel(model)
+    studio.engine = 'mrt'
+    version++
+    render()
+    if (live && !studio.playing) await studio.play()
+    toast(names.mrt + ' 已就绪')
+  })
 }
 $('#engine').onclick = async () => {
   await refresh(false)
   modal('选择音源')
-  const info = {
-    ready: 'Magenta RealTime 2 · 本机生成 · 加权风格提示',
-    loading: '正在启动并加载本机模型，就绪后自动切换…',
-    failed: '上次启动失败 · 点击重试（日志见 .local/mrt.log）',
-    'local-only': '仅在运行 Sound Studio 的机器上可用',
+  for (const [model, title] of Object.entries(mrtNames)) {
+    const localOnly = config.mrt === 'local-only'
+    const detail = model === 'mrt2_base' ? '高品质 · 2.4B' : '低负载 · 230M'
+    const current = config.mrtModel === model
+    const hint = current && config.mrt === 'ready' ? '已就绪' :
+      current && config.mrt === 'loading' ? '加载中' : '点击加载'
+    option(title, localOnly ? '仅限服务器本机使用' : detail + ' · ' + hint,
+      studio.engine === 'mrt' && studio.mrtModel === model,
+      () => chooseMrt(model), localOnly || busy)
   }
-  option(
-    names.mrt,
-    info[config.mrt] || '服务未启动 · 点击启动本机 MRT2 Small',
-    studio.engine === 'mrt',
-    () => {
-      if (config.mrt === 'ready') select('mrt')
-      else if (config.mrt === 'loading') {
-        wantMrt = true
-        toast('MRT2 Small 正在加载，就绪后将自动切换…')
-        pollMrt()
-      } else startMrt()
-    },
-    config.mrt === 'local-only',
-  )
   option(names.synth, 'Web Audio · 实时合成 · 可调 BPM', studio.engine === 'synth', () => select('synth'))
   if (studio.file) option(names.file, fileName, studio.engine === 'file', () => select('file'))
   else option('导入本地音频', '只在本机解码，可循环播放及调节音色', false, () => $('#file').click())
