@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Sound Studio · 声音工作台</title>
+    <link rel="icon" href="logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="studio.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand"><img src="logo.svg" alt="" />Sound Studio</div>
+      <div class="actions">
+        <button class="icon" id="undo" title="撤销 (⌘Z)" aria-label="撤销" disabled>
+          <i data-i="undo-2"></i>
+        </button>
+        <button class="icon" id="redo" title="重做 (⇧⌘Z)" aria-label="重做" disabled>
+          <i data-i="redo-2"></i>
+        </button>
+        <span class="divider"></span>
+        <button id="scoreTab" title="听音识谱" aria-label="听音识谱" aria-pressed="false">
+          <i data-i="audio-lines"></i><span>听音识谱</span>
+        </button>
+        <input hidden id="file" type="file" accept="audio/*" />
+        <button id="import" title="导入本地音频" aria-label="导入音频">
+          <i data-i="folder-open"></i><span>导入音频</span>
+        </button>
+        <button id="record" title="录制混音" aria-label="录制"><b></b><span>录制</span></button>
+        <button class="primary" id="export" aria-label="导出">
+          <i data-i="download"></i><span>导出</span>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="panel scene">
+        <canvas id="waves" aria-label="音乐实时可视化"></canvas>
+        <div class="sceneHead">
+          <div class="meta">
+            <button id="rename" title="重命名作品">
+              <h1>暮色回声</h1>
+              <i data-i="pencil"></i>
+            </button>
+            <div class="row">
+              <button id="engine">
+                <i data-i="audio-lines"></i><span>本地合成器</span><i data-i="chevron-down"></i>
+              </button>
+              <button id="tempo">88 BPM</button>
+            </div>
+          </div>
+          <div class="row">
+            <span id="status">已就绪</span>
+            <button id="expand" title="专注模式" aria-label="切换专注模式" class="icon">
+              <i data-i="maximize"></i>
+            </button>
+          </div>
+        </div>
+        <div class="transport">
+          <button id="play" aria-label="播放" title="播放 / 暂停 (空格)"><i data-i="play"></i></button>
+          <button id="restart" class="icon" title="重新开始" aria-label="重新开始">
+            <i data-i="rotate-ccw"></i>
+          </button>
+          <time id="time">00:00</time>
+          <canvas id="meter" aria-label="实时输出波形"></canvas>
+          <button id="mute" class="icon" title="静音" aria-label="静音"><i data-i="volume-2"></i></button>
+          <input id="volume" type="range" min="0" max="100" aria-label="音量" />
+        </div>
+      </section>
+      <section class="panel mix">
+        <div class="heading">
+          <h2><i data-i="blend"></i>风格混合</h2>
+          <button id="shuffle" class="icon" title="随机混合" aria-label="随机混合">
+            <i data-i="shuffle"></i>
+          </button>
+        </div>
+        <div id="pad" tabindex="0" role="group" aria-label="风格混合，拖动或用方向键调整">
+          <div class="grid"></div>
+          <span>氛围</span><span>电子</span><span>爵士</span><span>律动</span>
+          <div id="cursor"><b></b></div>
+          <div id="padNote" hidden>本地音频仅支持混音</div>
+        </div>
+      </section>
+      <section class="panel tone">
+        <div class="heading">
+          <h2><i data-i="sliders-horizontal"></i>音色调节</h2>
+          <button id="reset" class="icon" title="重置音色" aria-label="重置音色">
+            <i data-i="rotate-ccw"></i>
+          </button>
+        </div>
+        <div id="sliders"></div>
+      </section>
+      <section class="panel chat">
+        <div class="heading">
+          <h2><i data-i="sparkles"></i>声音对话</h2>
+          <button id="model"><span>本地规则</span><i data-i="chevron-down"></i></button>
+        </div>
+        <div id="feed" role="log">
+          <div class="welcome">
+            <canvas id="orb" width="200" height="200" aria-hidden="true"></canvas>
+            <h3>想听什么样的声音？</h3>
+            <p>描述你想要的感觉，<br />或直接告诉我怎么调整音乐。</p>
+          </div>
+          <div id="ideas">
+            <button><i data-i="cloud"></i>更空灵一点<i data-i="arrow-up-right"></i></button>
+            <button><i data-i="waves"></i>低频轻一点<i data-i="arrow-up-right"></i></button>
+            <button><i data-i="drum"></i>让节奏更有律动<i data-i="arrow-up-right"></i></button>
+          </div>
+        </div>
+        <form>
+          <textarea placeholder="说说你想要的变化…" rows="2" maxlength="500" aria-label="声音指令"></textarea>
+          <div class="row">
+            <button id="clear" class="icon" type="button" title="清空对话" aria-label="清空对话">
+              <i data-i="message-circle-plus"></i>
+            </button>
+            <button id="send" aria-label="发送" class="primary"><i data-i="arrow-up"></i></button>
+          </div>
+        </form>
+      </section>
+    </main>
+    <section id="scoreWorkspace" hidden aria-label="听音识谱工作台">
+      <div class="scoreToolbar">
+        <button id="backStudio" aria-label="返回声音工作台">‹ 返回声音工作台</button>
+        <div class="scoreInput">
+          <label for="scoreFrom">片段起点（秒）</label><input id="scoreFrom" type="number" value="0" min="0" step=".1" />
+          <label for="scoreMode">模式</label><select id="scoreMode"><option value="mono">单声部 60秒</option><option value="poly" selected>复音 10秒</option></select>
+          <button id="scoreUseFile" disabled>使用当前音频 / 录音</button>
+        </div>
+        <span id="scoreHint" role="status">可以导入本地音频，也可识谱工作台中已导入或录制的片段。</span>
+      </div>
+      <iframe id="scoreFrame" title="听音识谱编辑器"></iframe>
+    </section>
+    <dialog>
+      <div class="heading">
+        <h2 id="dialogTitle"></h2>
+        <button id="close" class="icon" aria-label="关闭"><i data-i="x"></i></button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

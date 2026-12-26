@@ -1,0 +1,37 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sound Studio · 听音识谱</title>
+<style>
+*{box-sizing:border-box}body{background:#0d0d11;color:#e9edf5;font:14px Arial,"Noto Sans CJK SC",sans-serif;margin:auto;padding:26px 4%;max-width:1360px}
+header,section,.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header{padding-bottom:22px;border-bottom:1px solid #303540;letter-spacing:2px}
+strong{font-size:20px}em{color:#c5b1ff;font-style:normal}.push{margin-left:auto}
+small,p,label{color:#adb8cc}h1{font-size:27px;margin:22px 0 6px}p{margin:6px 0 16px}
+section,article{background:#16161c;border:1px solid #303845;border-radius:14px;padding:16px;margin:14px 0}
+button,input,select{background:#292f3d;border:1px solid #404959;color:inherit;padding:9px 13px;border-radius:8px;font:inherit}
+input[type=number]{width:82px;padding:8px}button{cursor:pointer}button:hover{border-color:#70ecc7}
+.main,.active{background:#78edca;color:#102520;font-weight:bold}button:disabled{opacity:.45;cursor:default}
+#scroll{overflow:auto;max-height:460px;margin-top:14px;background:#12171f;border-radius:8px}
+#grid{position:relative;min-width:100%;background:repeating-linear-gradient(90deg,#35404f 0 1px,transparent 1px 96px),repeating-linear-gradient(#242c37 0 1px,transparent 1px 28px)}
+#grid>*{position:absolute}#grid button{padding:0;height:22px;border:0;border-radius:4px;background:#73d9bd;color:#10251e;font-size:12px;overflow:hidden}
+#grid .weak{background:#ffc576}#grid .chosen{background:#c2afff;outline:2px solid white}
+#cursor{width:2px;background:white;height:100%;pointer-events:none;z-index:2}
+#score{display:flex;overflow:auto;padding:10px 2px;gap:8px}
+#score button{min-width:72px;font-size:21px}#score small{display:block;font-size:12px;color:inherit}
+#message{color:#ffd08b}#title{overflow-wrap:anywhere}#seek{width:100%;accent-color:#78edca;padding:0}
+</style>
+<header><strong><em>▂▆█▅▂</em> 听音识谱</strong><small class="push">● 本地处理　 /　v3</small></header>
+<h1>识别、校对、回放</h1><p>选择模式后导入独奏或简单和弦，校对音符，再对照原音试听。仅限自己提供的本地文件或录音，单声部最长 60 秒，复音最长 10 秒。</p>
+<div class="row"><label><input id="multi" type="checkbox"> 复音导入 · Basic Pitch</label><button class="main" id="open">＋ 导入音频</button><input hidden type="file" id="file" accept="audio/*"><button id="demo">试用音阶练习</button><button id="chord">试用三和弦</button><span id="message" role="status"></span></div>
+<section><b>回放音源</b><select id="soundBank" aria-label="回放音源"><option value="fluid">FluidR3 GM · 采样</option><option value="lite">轻量合成</option></select><small id="bankStatus">采样音源按需加载（约 140 MB）</small><b>乐器</b><select id="preset" aria-label="合成音色"></select>
+<button id="all" class="main">应用到全谱</button><button id="one">替换选中音</button><button id="layer">叠加到选中音</button>
+<small id="patch"></small><small class="push">手动配器 · 无鼓轨识别</small></section>
+<section><b id="title">等待导入</b><button id="original">▶ 原音</button><button id="synth">▶ 乐谱回放</button><button id="stop">■ 停止</button>
+<label class="push">速度 BPM <input id="tempo" type="number" min="40" max="240" value="120"></label>
+<label><input type="checkbox" id="loop"> 循环</label><label>从 <input type="number" step=".01" value="0" id="left"> 到 <input type="number" step=".01" id="right"> 秒</label>
+<input type="range" id="seek" min="0" max="1" step=".001" value="0"></section>
+<article><div class="row"><b>钢琴卷帘</b><small id="stats"></small><small class="push"><em>● 检出</em>　<span style="color:#ffc576">● 待复核</span>　<span style="color:#c2afff">● 已选</span>　每格 0.5 秒</small></div>
+<div id="scroll"><div id="grid" style="height:220px"></div></div>
+<div class="row" style="margin-top:16px"><b id="selected">点击音符编辑</b><label>音高 MIDI <input type="number" id="pitch" min="21" max="108"></label><label>起点 秒 <input type="number" step=".001" id="start"></label><label>终点 秒 <input type="number" step=".001" id="end"></label><button id="apply">应用</button><button id="remove">删除</button><button id="reset">恢复识别结果</button></div></article>
+<article><div class="row"><b>简谱</b><small>1 = C4　/　上下点表示八度　/　下方为拍数　/　0 休止</small><button class="push" id="mid">↓ MIDI</button><button id="xml">↓ MusicXML</button></div><div id="score"></div></article>
+<p>单声部显示周期性，低于 90% 建议复核。复音显示模型平均激活值，全部需复核，声部不代表乐器。空白表示静音或识别不足。复杂混音、噪声和连音可能导致误判。120 BPM 为参考速度。</p>
+<script src="poly.js"></script><script src="instruments.js"></script><script src="engine.js"></script><script src="app.js"></script></html>
