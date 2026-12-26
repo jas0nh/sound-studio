@@ -1,11 +1,22 @@
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { server } from '../server.mjs'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
 const base='http://127.0.0.1:'+server.address().port
 await mkdir('.local',{recursive:true})
-const browser=await chromium.launch({channel:'chrome',headless:true})
+const fixtureDir=await mkdtemp(join(tmpdir(),'sound-studio-mic-'))
+const fixture=join(fixtureDir,'test-tone.wav')
+const rate=48000,N=rate*2,wav=Buffer.alloc(44+N*2)
+wav.write('RIFF',0);wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*2,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(N*2,40)
+for(let i=0;i<N;i++){const t=i/rate,within=t>.2&&t<1.5;wav.writeInt16LE(within?Math.round(5000*Math.sin(2*Math.PI*440*t)):0,44+2*i)}
+await writeFile(fixture,wav)
+const browser=await chromium.launch({channel:'chrome',headless:true,args:[
+ '--use-fake-device-for-media-stream',
+ '--use-file-for-fake-audio-capture='+fixture
+]})
 const errors=[]
 try{
  const page=await browser.newPage({viewport:{width:1440,height:950},acceptDownloads:true})
@@ -19,6 +30,22 @@ try{
  assert(await page.locator('main').isHidden())
  await frame.locator('#demo').click()
  await frame.locator('#stats').filter({hasText:'8 个音符'}).waitFor({timeout:15000})
+ assert.equal(await frame.locator('#tempo').inputValue(),'120')
+ await frame.locator('#meter').selectOption('3')
+ assert.equal(await frame.locator('.downbeat').count(),3)
+ const initialNotes=await frame.locator('#grid').evaluate(()=>OrcaScore.getNotes())
+ await frame.locator('#snap').click()
+ assert.notDeepEqual(await frame.locator('#grid').evaluate(()=>OrcaScore.getNotes()),initialNotes)
+ await frame.locator('#unsnap').click()
+ assert.deepEqual(await frame.locator('#grid').evaluate(()=>OrcaScore.getNotes()),initialNotes)
+ await frame.locator('#tempo').fill('90')
+ await frame.locator('#tempo').press('Tab')
+ assert.equal(await frame.locator('#grid').evaluate(grid=>grid.style.getPropertyValue('--beat')),'128px')
+ await frame.locator('#beats').fill('0.5')
+ await frame.locator('#apply').click()
+ assert.equal(await frame.locator('#beats').inputValue(),'0.5')
+ const first=await page.evaluate(()=>document.querySelector('#scoreFrame').contentWindow.OrcaScore.getNotes()[0])
+ assert(Math.abs(first.end-first.start-1/3)<.001)
  await frame.locator('#preset').selectOption('guitar')
  await frame.locator('#all').click()
  const notes=await page.evaluate(()=>document.querySelector('#scoreFrame').contentWindow.OrcaScore.getNotes())
@@ -30,13 +57,44 @@ try{
  await frame.locator('#stats').filter({hasText:'3 个音符'}).waitFor({timeout:45000})
  const pitches=await page.evaluate(()=>document.querySelector('#scoreFrame').contentWindow.OrcaScore.getNotes().map(n=>n.pitch).sort((a,b)=>a-b))
  assert.deepEqual(pitches,[60,64,67])
+ await page.context().grantPermissions(['microphone'],{origin:base})
+ const score=page.frames().find(f=>f.url().endsWith('/score/'))
+ await score.evaluate(()=>{
+   const getUserMedia=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+   navigator.mediaDevices.getUserMedia=async constraints=>{
+     if(window.testDenyMic)throw new DOMException('Permission denied','NotAllowedError')
+     const stream=await getUserMedia(constraints)
+     window.testMicTrack=stream.getAudioTracks()[0]
+     return stream
+   }
+ })
+ await frame.locator('#multi').uncheck()
+ await score.evaluate(()=>{window.testDenyMic=true})
+ await frame.locator('#mic').click()
+ await frame.locator('#message').filter({hasText:'麦克风权限未开启'}).waitFor()
+ assert.equal(await frame.locator('#multi').isEnabled(),true)
+ await score.evaluate(()=>{window.testDenyMic=false})
+ await frame.locator('#mic').click()
+ await frame.getByRole('button',{name:'停止并识谱'}).waitFor()
+ assert.equal(await score.evaluate(()=>window.testMicTrack.readyState),'live')
+ await score.waitForFunction(()=>Number(document.querySelector('#levelBar').getAttribute('aria-valuenow')) > -45,null,{timeout:5000})
+ await page.waitForTimeout(850)
+ await frame.locator('#mic').click()
+ await frame.locator('#title').filter({hasText:'麦克风录音 · 单声部'}).waitFor()
+ assert.deepEqual(await score.evaluate(()=>OrcaScore.getNotes().map(n=>n.pitch)),[69])
+ assert.equal(await score.evaluate(()=>window.testMicTrack.readyState),'ended')
+ assert.equal(await frame.locator('#levelBar').getAttribute('aria-valuenow'),'-60')
+ const micMidi=page.waitForEvent('download')
+ await frame.locator('#mid').click()
+ assert.equal((await micMidi).suggestedFilename(),'Orca.mid')
+ await frame.locator('#mic').click()
+ await frame.getByRole('button',{name:'停止并识谱'}).waitFor()
  await page.screenshot({path:'.local/score-integrated.png'})
  await page.locator('#backStudio').click()
+ assert.equal(await score.evaluate(()=>window.testMicTrack.readyState),'ended')
+ assert.equal(await frame.locator('#mic').textContent(),'录制麦克风')
  assert(await page.locator('main').isVisible()); assert(await page.locator('#scoreWorkspace').isHidden())
  // Local host import, transfer of source audio through the same-origin PCM bridge.
- const rate=48000,N=rate*2,wav=Buffer.alloc(44+N*2)
- wav.write('RIFF',0);wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*2,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(N*2,40)
- for(let i=0;i<N;i++){const t=i/rate,within=t>.2&&t<1.5;wav.writeInt16LE(within?Math.round(5000*Math.sin(2*Math.PI*440*t)):0,44+2*i)}
  await page.locator('#file').setInputFiles({name:'authorized-test-tone.wav',mimeType:'audio/wav',buffer:wav})
  await page.locator('#toast').filter({hasText:'authorized-test-tone.wav'}).waitFor()
  await page.locator('#scoreTab').click()
@@ -55,5 +113,5 @@ try{
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
  await page.screenshot({path:'.local/score-mobile.png'})
  assert.deepEqual(errors,[])
- console.log('PASS: integrated mono/poly, instrument assignment, MIDI/XML download, source PCM transfer, stop on return, mobile, no page errors')
-} finally {if(errors.length)console.error(errors);await browser.close();await new Promise(resolve=>server.close(resolve))}
+ console.log('PASS: integrated mono/poly, microphone capture and cleanup, instrument assignment, MIDI/XML download, source PCM transfer, stop on return, mobile, no page errors')
+} finally {if(errors.length)console.error(errors);await browser.close();await new Promise(resolve=>server.close(resolve));await rm(fixtureDir,{recursive:true,force:true})}

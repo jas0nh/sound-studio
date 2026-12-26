@@ -363,7 +363,7 @@ function currentScoreSource() {
 function updateScoreSource() {
   const source = currentScoreSource()
   $('#scoreUseFile').disabled = !source
-  $('#scoreHint').textContent = source ? '可用：' + source.name + '。按起点截取所选模式允许的时长。' : '请在识谱页导入本地文件；原创合成器输出需先在工作台录制。'
+  $('#scoreHint').textContent = source ? '可用：' + source.name + '。按起点截取所选模式允许的时长。' : '可在识谱页录制麦克风或导入本地文件。工作台输出可先录制混音。'
 }
 async function showScore(open) {
   if (open && (studio.recording || studio.saving)) {
@@ -473,6 +473,7 @@ $('#engine').onclick = async () => {
     ready: 'Magenta RealTime 2 · 本机生成 · 加权风格提示',
     loading: '本机模型正在加载，请稍后重试',
     failed: '模型加载失败，请检查服务日志',
+    'local-only': '仅在运行 Sound Studio 的机器上可用',
   }
   option(
     names.mrt,

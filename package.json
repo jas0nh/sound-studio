@@ -10,7 +10,8 @@
     "mrt": "bash scripts/mrt.sh",
     "test": "node --test tests/*.test.mjs",
     "check:browser": "node tests/browser.mjs",
-    "check:score": "node tests/score.browser.mjs"
+    "check:score": "node tests/score.browser.mjs",
+    "check:soundfont": "node tests/soundfont.browser.mjs"
   },
   "devDependencies": {
     "lucide-static": "^1.96.0",

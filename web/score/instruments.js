@@ -47,12 +47,12 @@ function sound(id,pitch,on,off,volume){
   }
   startSource(oscillator)
 }
-function performanceEvents(notes){
+function performanceEvents(notes,bpm=120){
   const channels=new Map(),hits=new Map()
   for(const n of notes)for(const id of parts(n)){
     const {ch,pc,key}=bank[id]
     channels.set(ch,pc)
-    const pitch=key??n.pitch,tick=Math.round(n.start*960),end=Math.round(n.end*960)
+    const pitch=key??n.pitch,tick=Math.round(n.start*bpm*8),end=Math.round(n.end*bpm*8)
     const k=[ch,pitch,tick].join('/')
     hits.set(k,{tick,end:Math.max(end,hits.get(k)?.end||0),ch,pitch})
   }

@@ -34,7 +34,7 @@ api.stop() // 切换宿主播放、卸载前调用
 暂停宿主播放避免重音。notes 按起点排序，start/end 为相对秒，pitch 为 MIDI 整数，confidence 是平均 1−YIN 差异值，单声部 count 为帧数，edited 标记人工修改。置信度不等同准确率。第五个参数传 true 开启复音，例如 await api.loadPCM(pcm,44100,"user-file","和弦",true)。同源策略需允许 worker 和模型请求。无工程写回或宿主时钟同步。
 
 ## 已知边界
-第一声道，32 MB 文件上限，解码后限制单声部 60 秒、复音 10 秒。单声部主线程分析可能短暂卡顿。简化 YIN，约 65–1200 Hz，10 ms 步长，连续约 70 ms 才保留。静音、低电平和不确定帧留空，不补音。和弦、鼓、连奏同音、颤音和混音可能漏检或误判。无曲名识别。Web Audio 合成。120 BPM 为手工参考，不检测节拍，改速会改变原音音高，循环按动画帧重启可能有间隙，后台标签页会暂停重启。简谱为音级加拍数，省略极短间隙。MIDI 0 和 MusicXML 4.0 使用每拍 480 ticks，忽略尾部静音。XML 为自由节拍单小节，无排版和节奏量化，尚未验证目标制谱软件兼容性。
+第一声道，32 MB 文件上限，解码后限制单声部 60 秒、复音 10 秒。单声部主线程分析可能短暂卡顿。简化 YIN，约 65–1200 Hz，10 ms 步长，至少保留 5 个有效帧，短暂失去音高且仍有声音时会合并同音。和弦、鼓、连奏同音、颤音和混音可能漏检或误判。无曲名识别。Web Audio 合成。自动估算固定 BPM，节拍不明确时暂用 120 BPM。可校正拍速和单音拍数，调整回放速度会改变原音音高，循环按动画帧重启可能有间隙，后台标签页会暂停重启。简谱为音级加拍数，省略极短间隙。MIDI 0 和 MusicXML 4.0 使用每拍 480 ticks，忽略尾部静音。XML 按校正后的拍号和强拍位置划分小节，支持跨小节延音。可手动选择量化网格。尚未验证目标制谱软件兼容性。
 
 ## 测试
 Python 3.11+，执行 `python3 -m pip install playwright`，若 PATH 无 chromium 则执行 `python3 -m playwright install chromium`。再运行 `python3 test.py`。测试自动启动临时本地服务，生成静音、孤立纯音 WAV 和内置音阶，不使用任何歌曲。Cloud Chromium 实测通过音阶、静音、文件选择、A4/C5 时间误差小于 40 ms、编辑删除恢复、两模式循环进度、MIDI 文件头与音符及 XML 解析。未人工听测或验证真实录音。
@@ -49,3 +49,6 @@ npx --no-install esbuild worker-source.js --bundle --minify --outfile=worker.js 
 cp -R node_modules/@spotify/basic-pitch/model/. model/
 ```
 官方包内模型原样保留，推理库与 TensorFlow.js 经 esbuild 合并压缩。见 LICENSE-basic-pitch 和 THIRD-PARTY.txt。开发依赖不随源码分发，仅包含锁文件和运行所需的打包产物。
+
+### Sound Studio 回放集成（MBP）
+可选 FluidR3 GM 真实采样（MIT）与原 Web Audio 合成模式。SpessaSynth Worklet 本地播放，使用相同的 MIDI 通道/乐器映射。音源路径、许可和安装见仓库根部 README。
