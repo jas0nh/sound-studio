@@ -36,7 +36,7 @@ try{
  await f.locator('#preset').selectOption('strings');await f.locator('#layer').click()
  await f.locator('#synth').click();await f.locator('#synth.active').waitFor()
  assert(await rms()>.0001)
- await page.locator('#backStudio').click()
+ await page.locator('#createTab').click()
  await page.waitForTimeout(180);assert(await rms(120)<.001)
  await page.locator('#scoreTab').click()
  await page.screenshot({path:'.local/score-fluidr3.png'})

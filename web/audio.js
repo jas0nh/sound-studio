@@ -1,11 +1,6 @@
-import { weights } from './state.js'
+import { buildMrtPrompts, equalValue } from './state.js'
+import { createAmbienceEngine } from './ambience.js'
 import { synth } from './synth.js'
-const styles = [
-  'Ethereal ambient, warm evolving synth pads, dreamy instrumental cinematic soundscape',
-  'Melodic electronica, sparkling arpeggios and soft analog synthesizers, instrumental',
-  'Mellow jazz trio, warm electric piano, brushed drums, intimate instrumental',
-  'Instrumental neo soul groove, syncopated downtempo breakbeat and deep bass',
-]
 
 function wav(chunks, rate) {
   const size = chunks.reduce((n, p) => n + p.byteLength, 0)
@@ -40,6 +35,12 @@ export class Studio {
     this.playing = false
     this.recording = false
     this.engine = 'synth'
+    this.soundBank = 'fluid'
+    this.soundBankState = 'idle'
+  }
+  setSoundBank(mode) {
+    this.soundBank = mode === 'lite' ? 'lite' : 'fluid'
+    if (this.soundBank === 'lite') this.soundBankState = 'lite'
   }
   init() {
     if (this.c) return this.c
@@ -84,26 +85,45 @@ export class Studio {
     return this.c ? this.c.currentTime - this.started : 0
   }
   update(state) {
-    const moved = this.state?.x !== state.x || this.state?.y !== state.y
-    this.state = { ...state }
+    const prev = this.state
+    const promptMoved =
+      !prev ||
+      prev.x !== state.x ||
+      prev.y !== state.y ||
+      prev.mood !== state.mood ||
+      prev.ambienceLevel !== state.ambienceLevel ||
+      !equalValue(prev.instruments, state.instruments) ||
+      !equalValue(prev.ambience, state.ambience) ||
+      !equalValue(prev.prompts, state.prompts)
+    const configMoved =
+      !prev || prev.temperature !== state.temperature || prev.guidance !== state.guidance
+    this.state = structuredClone(state)
     if (!this.c) return
     const set = (node, v) => node.gain.setTargetAtTime(v, this.c.currentTime, 0.023)
     for (const k of ['bass', 'mid', 'treble']) set(this[k], state[k])
     set(this.master, state.volume / 100)
     set(this.wet, state.space * 0.013)
     set(this.dry, 1 - state.space * 0.0065)
-    if (moved && this.ready && !this.styleTimer) {
+    if (promptMoved && this.ready && !this.styleTimer) {
       this.styleTimer = setTimeout(() => {
         this.styleTimer = null
         this.prompts()
       }, 160)
     }
+    if (configMoved && this.ready) this.sendConfig()
+    this.ambienceEngine?.update(this.state, this.engine === 'mrt' ? 0.55 : 1)
   }
   prompts() {
-    const weightedPrompts = weights(this.state)
-      .map((weight, i) => ({ text: styles[i], weight }))
-      .filter((p) => p.weight > 0.001)
-    this.send({ clientContent: { weightedPrompts } })
+    this.send({ clientContent: { weightedPrompts: buildMrtPrompts(this.state) } })
+  }
+  sendConfig() {
+    this.send({
+      musicGenerationConfig: {
+        temperature: (this.state?.temperature ?? 10) / 10,
+        guidance: this.state?.guidance ?? 4,
+        topK: 40,
+      },
+    })
   }
   send(payload) {
     if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(payload))
@@ -121,7 +141,7 @@ export class Studio {
       if (msg.setupComplete) {
         this.ready = true
         this.prompts()
-        this.send({ musicGenerationConfig: { temperature: 1, guidance: 4, topK: 40 } })
+        this.sendConfig()
         if (this.playing) this.send({ playbackControl: 'PLAY' })
       }
       for (const chunk of msg.serverContent?.audioChunks || []) {
@@ -170,8 +190,17 @@ export class Studio {
       this.started = c.currentTime
       this.input = c.createGain()
       this.input.connect(this.bass)
+      this.ambienceEngine = createAmbienceEngine(c, this.input)
+      this.ambienceEngine.update(this.state, this.engine === 'mrt' ? 0.55 : 1)
       if (this.engine === 'mrt') this.connect()
-      if (this.engine === 'synth') this.stopSource = synth(c, this.input, () => this.state)
+      if (this.engine === 'synth') {
+        this.stopSource = synth(c, this.input, () => this.state, {
+          getSoundBank: () => this.soundBank,
+          onBankStatus: (status) => {
+            this.soundBankState = status
+          },
+        })
+      }
       if (this.engine === 'file') {
         const source = c.createBufferSource()
         source.buffer = this.file
@@ -202,6 +231,8 @@ export class Studio {
     this.ws = null
     this.stopSource?.()
     this.stopSource = null
+    this.ambienceEngine?.stop()
+    this.ambienceEngine = null
     this.input?.disconnect()
     this.input = null
     this.next = 0

@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sound Studio · 听音识谱</title>
 <style>
-*{box-sizing:border-box}body{background:#0d0d11;color:#e9edf5;font:14px Arial,"Noto Sans CJK SC",sans-serif;margin:auto;padding:26px 4%;max-width:1360px}
+*{box-sizing:border-box}[hidden]{display:none!important}body{background:#0d0d11;color:#e9edf5;font:14px Arial,"Noto Sans CJK SC",sans-serif;margin:auto;padding:26px 4%;max-width:1360px}
 header,section,.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 header{padding-bottom:22px;border-bottom:1px solid #303540;letter-spacing:2px}
 strong{font-size:20px}em{color:#c5b1ff;font-style:normal}.push{margin-left:auto}
@@ -35,21 +35,70 @@ input[type=number]{width:82px;padding:8px}button{cursor:pointer}button:hover{bor
 #grid .secondary{border-left:1px solid #b9a5ec;color:#c5b1ff}
 #grid .beatMark i{display:block;height:3px;background:currentColor;margin-top:3px}
 #rhythm{margin-top:14px}
+.banner{border-color:#4b6a64;background:#15201f}
+.banner.warn{border-color:#8a6b3c;background:#221d15}
+#micDevices{grid-column:1/-1;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#micDevices select{max-width:220px}
+#secondaryMeterRow{grid-column:1/-1;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;font-variant-numeric:tabular-nums}
+#levelBar2{position:relative;height:11px;background:linear-gradient(90deg,#8d78e6 0%,#c2afff 72%,#ffc576 88%,#ff647c);border-radius:4px;overflow:hidden}
+#shade2{position:absolute;inset:0;background:#303845}
+#peak2{position:absolute;height:100%;width:2px;background:white}
+#levelText2{min-width:92px;text-align:right}
+#secondaryHint{grid-column:1/-1}
+#bandMeters{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;font-variant-numeric:tabular-nums}
+.bandItem{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;min-width:0}
+.bandTrack{position:relative;height:8px;background:#242c37;border-radius:4px;overflow:hidden}
+.bandFill{height:100%;width:0%;background:#78edca;border-radius:4px}
+#bandLowFill{background:#66b7ff}#bandMidFill{background:#78edca}#bandHighFill{background:#c2afff}
+.bandItem span{min-width:52px;text-align:right;font-size:12px;color:#adb8cc}
+#confWrap{display:inline-flex;align-items:center;gap:6px}
+#minConf{width:110px;padding:0;accent-color:#78edca}
+#minConfVal{min-width:34px;font-variant-numeric:tabular-nums}
+dialog{background:#16161c;color:#e9edf5;border:1px solid #404959;border-radius:14px;padding:18px;max-width:440px;width:90%}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+@media(max-width:600px){#bandMeters{grid-template-columns:1fr}}
 </style>
 <header><strong><em>▂▆█▅▂</em> 听音识谱</strong><small class="push">● 本地处理　 /　v3</small></header>
-<h1>识别、校对、回放</h1><p>录下哼唱、演奏，或导入自己的音频，再对照原音校对音符。单声部最长 60 秒，复音最长 10 秒，音频在本地处理。</p>
+<h1>识别、校对、回放</h1><p>录下哼唱、演奏，或导入自己的音频，再对照原音校对音符。单声部与复音均支持最长 60 秒，音频在本地处理。</p>
+<section id="draftBanner" hidden class="banner">
+  <span id="draftText">发现上次未导出的本地草稿</span>
+  <button id="restoreDraft" class="main" type="button">恢复草稿</button>
+  <button id="discardDraft" type="button">清除草稿</button>
+</section>
 <section id="inputMeter">
 <button id="mic" class="main">录制麦克风</button>
-<div id="timerRow" style="grid-row:2">
+<div id="micDevices">
+  <label>主麦 <select id="micPrimary" aria-label="主麦克风"><option value="">系统默认麦克风</option></select></label>
+  <label>第二路 <select id="micSecondary" aria-label="第二路麦克风"><option value="">关闭（单设备）</option></select></label>
+  <label id="mixSecondWrap" hidden><input id="mixSecondary" type="checkbox" checked> 混入录音</label>
+  <button id="refreshMics" type="button">刷新设备</button>
+</div>
+<div id="timerRow">
   <span id="elapsed" role="timer">已录 00:00</span><span id="remaining">剩余 60 秒</span>
   <progress id="recordProgress" aria-label="录音进度" max="60" value="0"></progress>
 </div>
 <div id="levelBar" role="meter" aria-label="麦克风输入电平 dBFS" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60"><div id="shade"></div><div id="peak"></div></div>
 <span id="levelText">— dBFS</span>
+<div id="secondaryMeterRow" hidden>
+  <small id="secondaryLabel">第二路</small>
+  <div id="levelBar2" role="meter" aria-label="第二路麦克风输入电平 dBFS" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60"><div id="shade2"></div><div id="peak2"></div></div>
+  <span id="levelText2">— dBFS</span>
+  <small id="secondaryHint"></small>
+</div>
+<div id="bandMeters">
+  <div class="bandItem"><small>低频</small><div id="bandLow" class="bandTrack" role="meter" aria-label="低频电平 dBFS" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60"><div id="bandLowFill" class="bandFill"></div></div><span id="bandLowText">—</span></div>
+  <div class="bandItem"><small>中频</small><div id="bandMid" class="bandTrack" role="meter" aria-label="中频电平 dBFS" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60"><div id="bandMidFill" class="bandFill"></div></div><span id="bandMidText">—</span></div>
+  <div class="bandItem"><small>高频</small><div id="bandHigh" class="bandTrack" role="meter" aria-label="高频电平 dBFS" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60"><div id="bandHighFill" class="bandFill"></div></div><span id="bandHighText">—</span></div>
+</div>
 <canvas id="history" width="960" height="54" aria-label="最近六秒的麦克风输入强度"></canvas>
 <small style="grid-column:1/3" id="inputHint">录制时显示输入电平和峰值</small><small>RMS</small>
 </section>
-<div class="row"><label><input id="multi" type="checkbox"> 复音识别 · Basic Pitch</label><button class="main" id="open">＋ 导入音频</button><input hidden type="file" id="file" accept="audio/*"><button id="demo">试用音阶练习</button><button id="chord">试用三和弦</button><span id="message" role="status"></span></div>
+<div class="row"><label><input id="multi" type="checkbox"> 复音识别 · Basic Pitch</label><button id="reanalyze" disabled>重新识谱</button><button class="main" id="open">＋ 导入音频</button><input hidden type="file" id="file" accept="audio/*"><button id="demo">试用音阶练习</button><button id="chord">试用三和弦</button><span id="message" role="status"></span></div>
+<section id="diagnoseBanner" hidden class="banner warn">
+  <span id="diagnoseText" role="status"></span>
+  <button id="diagPoly" hidden class="main" type="button">切换复音并重新识谱</button>
+  <button id="diagSplit" hidden type="button">自动分轨并识谱</button>
+</section>
 <section>
   <button id="split" disabled>自动分轨并识谱</button>
   <select hidden id="track" aria-label="选择分轨"></select>
@@ -58,8 +107,8 @@ input[type=number]{width:82px;padding:8px}button{cursor:pointer}button:hover{bor
 <section><b>回放音源</b><select id="soundBank" aria-label="回放音源"><option value="fluid">FluidR3 GM · 采样</option><option value="lite">轻量合成</option></select><small id="bankStatus">采样音源按需加载（约 140 MB）</small><b>乐器</b><select id="preset" aria-label="合成音色"></select>
 <button id="all" class="main">应用到全谱</button><button id="one">替换选中音</button><button id="layer">叠加到选中音</button>
 <small id="patch"></small><small class="push">手动配器</small></section>
-<section><b id="title">等待导入</b><button id="original">▶ 原音</button><button id="synth">▶ 乐谱回放</button><button id="stop">■ 停止</button>
-<label class="push">原曲 BPM <input id="tempo" type="number" min="40" max="240" step=".1" value="120"></label>
+<section><b id="title">等待导入</b><button id="original">▶ 原音</button><button id="synth">▶ 乐谱回放</button><button id="stop">■ 停止</button><button id="wav" disabled type="button">↓ 导出原音 WAV</button>
+<label class="push">原曲 BPM <input id="tempo" type="number" min="40" max="240" step=".1" value="120"></label><button id="halfTempo" type="button" title="拍速减半">÷2</button><button id="doubleTempo" type="button" title="拍速加倍">×2</button>
 <small id="beatStatus" role="status">载入后估算拍速</small>
 <label>回放速度 <select id="speed"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select></label>
 <label><input type="checkbox" id="loop"> 循环</label><label>从 <input type="number" step=".01" value="0" id="left"> 到 <input type="number" step=".01" id="right"> 秒</label>
@@ -67,13 +116,22 @@ input[type=number]{width:82px;padding:8px}button{cursor:pointer}button:hover{bor
 <article><div class="row"><b>钢琴卷帘</b><small id="stats"></small><small class="push"><em>● 检出</em>　<span style="color:#ffc576">● 待复核</span>　<span style="color:#c2afff">● 已选</span>　每格 1 拍</small></div>
 <div id="rhythm" class="row">
 <label>拍号 <select id="meter"><option value="4">4/4</option><option value="3">3/4</option></select></label>
-<label>首个强拍（秒） <input id="downbeat" type="number" value="0" min="0" step=".005"></label>
+<label>首个强拍（秒） <input id="downbeat" type="number" value="0" min="0" step=".005"></label><button id="nudgeLeft" type="button">−10ms</button><button id="nudgeRight" type="button">+10ms</button><button id="alignFirst" type="button">对齐首音</button>
 <small id="meterStatus">录制后估算拍号</small>
 <label class="push">量化网格 <select id="division"><option value="1">四分音符</option><option value="2">八分音符</option><option value="4" selected>十六分音符</option></select></label>
-<button id="snap" disabled>量化当前轨</button><button id="unsnap" disabled>撤销量化</button>
+<button id="snap" disabled>量化当前轨</button><button id="unsnap" disabled>撤销量化</button><button id="mergeGlides" disabled type="button">合并滑音</button>
+<label id="confWrap">置信度过滤 <input id="minConf" type="range" min="0" max="0.85" step="0.05" value="0" aria-label="置信度过滤"> <span id="minConfVal">0%</span></label>
 </div>
 <div id="scroll"><div id="grid" style="height:220px"></div></div>
 <div class="row" style="margin-top:16px"><b id="selected">点击音符编辑</b><label>音高 MIDI <input type="number" id="pitch" min="21" max="108"></label><label>起点 秒 <input type="number" step=".001" id="start"></label><label>终点 秒 <input type="number" step=".001" id="end"></label><label>音长（拍） <input type="number" min=".01" step=".01" id="beats"></label><button id="apply">应用</button><button id="remove">删除</button><button id="reset">恢复识别结果</button></div></article>
 <article><div class="row"><b>简谱</b><small>1 = C4　/　上下点表示八度　/　下方为拍数　/　0 休止</small><button class="push" id="mid">↓ MIDI</button><button id="xml">↓ MusicXML</button></div><div id="score"></div></article>
 <p>单声部显示周期性，低于 90% 建议复核。复音显示模型平均激活值，全部需复核，声部不代表乐器。空白表示静音或识别不足。复杂混音、噪声和连音可能导致误判。拍速按稳定节奏估算，可手动校正。拍数按实际发声时长显示。</p>
+<dialog id="confirmDialog">
+  <p id="confirmText"></p>
+  <div class="row">
+    <button id="confirmExportWav" type="button">先导出原音 WAV</button>
+    <button id="confirmCancel" type="button" class="push">取消</button>
+    <button id="confirmOk" type="button" class="main">确认替换</button>
+  </div>
+</dialog>
 <script src="poly.js"></script><script src="instruments.js"></script><script src="engine.js"></script><script src="app.js"></script><script src="stems.js"></script></html>

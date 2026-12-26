@@ -136,8 +136,7 @@ header {
   margin: 0 5px;
 }
 #record,
-#import,
-#scoreTab {
+#import {
   border: 1px solid #33333e;
   background: #19191f;
 }
@@ -243,6 +242,7 @@ h1 {
 }
 #engine,
 #tempo,
+#arrange,
 #model {
   padding: 0 11px;
   height: 31px;
@@ -255,6 +255,7 @@ h1 {
 }
 #engine:hover,
 #tempo:hover,
+#arrange:hover,
 #model:hover {
   background: #363442;
 }
@@ -927,7 +928,22 @@ dialog input[type='text'] {
 }
 
 /* Integrated local score workspace, without disturbing the main transport. */
-#scoreTab[aria-pressed="true"]{background:var(--accent);color:#211935}
+
+header { justify-content:flex-start; gap:clamp(16px,3vw,48px) }
+.actions { margin-left:auto }
+.workspaces { display:flex; padding:4px; gap:3px; background:var(--panel); border:1px solid var(--border); border-radius:14px }
+.workspaces button { height:34px; padding:0 16px; color:var(--muted); background:transparent; white-space:nowrap }
+.workspaces button:hover { color:white; background:#25252f }
+.workspaces [aria-pressed="true"] { background:#382e50; color:#dfd1ff; box-shadow:inset 0 0 0 1px #594779 }
+.scoreToolbar[hidden] + #scoreFrame { height:calc(100dvh - 100px) }
+@media(max-width:960px){
+  header { flex-wrap:wrap; gap:8px; height:auto; padding:12px 0 }
+  .workspaces { order:3; width:100% }
+  .workspaces button { flex:1; padding:0 4px }
+  .scoreToolbar[hidden] + #scoreFrame { height:calc(100dvh - 128px) }
+}
+@media(max-width:390px){ .brand { font-size:0; gap:0 } }
+
 #scoreWorkspace{min-width:0}
 .scoreToolbar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border)}
 .scoreToolbar button{padding:8px 12px;border:1px solid var(--border)}
@@ -937,3 +953,103 @@ dialog input[type='text'] {
 #scoreHint{font-size:12px;color:var(--muted)}
 #scoreFrame{border:0;width:100%;height:calc(100vh - 145px);min-height:650px;background:var(--bg)}
 @media(max-width:700px){.scoreToolbar{gap:8px}.scoreInput{font-size:12px}#scoreFrame{height:calc(100dvh - 200px);min-height:640px}}
+
+#model { max-width:55%; min-width:0 }
+#model span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.service { position:relative; padding-right:50px }
+.service::after { content:'›'; position:absolute; right:16px; top:50%; transform:translateY(-50%); color:var(--muted); font-size:22px }
+.modelBack { justify-self:start; color:var(--accent); padding:5px 0 }
+.modelList { display:grid; gap:6px; max-height: min(52dvh,430px); overflow-y:auto; overscroll-behavior:contain; min-width:0; padding:2px }
+
+/* Arrangement layers bar inside scene (compact single line, zero layout growth) */
+#layersBar {
+  padding: 0 var(--pad);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-height: 26px;
+  margin-top: auto;
+  margin-bottom: 8px;
+  flex-shrink: 0;
+  pointer-events: auto;
+}
+#layersBar::-webkit-scrollbar { display: none }
+.chip {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: #ffffff10;
+  border: 1px solid #ffffff1c;
+  color: #e4e1f3;
+  flex-shrink: 0;
+  gap: 5px;
+}
+.chip:hover:enabled { background: #ffffff1e }
+.chip.mood { background: #4a3a7088; border-color: #8469bf88; color: #ece4ff }
+.chip.amb { background: #1d4a4688; border-color: #4aa89b88; color: #cafaf0 }
+.chip.prompt { background: #4a391c88; border-color: #c89d4e88; color: #ffe7b8 }
+.chip b { font-weight: 400; opacity: 0.72 }
+#content { max-height: min(74dvh, 620px); overflow-y: auto; overscroll-behavior: contain }
+.arrangeGroup { display: grid; gap: 8px; margin-bottom: 14px }
+.arrangeGroup h3 { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: 0.4px }
+.chipGrid { display: flex; flex-wrap: wrap; gap: 6px }
+.chipToggle {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid #353543;
+  background: #1d1d26;
+  color: #cfcede;
+}
+.chipToggle[aria-pressed="true"] {
+  background: #382e50;
+  border-color: #7c62b5;
+  color: #f3ecff;
+}
+.arrangeSlider { display: grid; grid-template-columns: 76px 1fr 44px; align-items: center; gap: 10px; font-size: 12px; color: #cfcede }
+.arrangeSlider output { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums }
+.promptForm { display: flex; gap: 6px }
+.promptForm input[type='text'] { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid #353543; background: #121218 }
+.promptForm button { padding: 0 12px; height: 34px }
+.promptRow { display: grid; grid-template-columns: minmax(0, 1fr) 90px 36px 26px; align-items: center; gap: 8px; font-size: 12px; padding: 5px 8px; background: #1d1d26; border-radius: 8px }
+.promptRow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.promptRow small { text-align: right; color: var(--muted) }
+.bankSelect { width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid #353543; background: #1d1d26; color: inherit }
+@media (max-width: 760px) {
+  #arrange span { display: none }
+  #layersBar { margin-bottom: 4px }
+}
+.modelList .option { white-space:normal; overflow-wrap:anywhere; padding:10px 12px; gap:0 }
+.modelList .option small { font-size:12px }
+.modelList .option:has(svg), .service:has(svg) { border-color:#886cbc; background:#302841 }
+#content:has(.modelBack) { grid-template-columns:minmax(0,1fr); gap:8px }
+#content input[type=search] { background:#101015; border:1px solid #42424e; border-radius:9px; padding:10px 12px; width:100% }
+.modelRow {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  padding-right:9px;
+  border:1px solid #383741;
+  background:#202028;
+  border-radius:9px;
+}
+.modelRow:has(svg) { border-color:#886cbc; background:#302841 }
+.modelList .modelRow .option { background:none; border:0; min-height:52px; align-items:center }
+.modelRow .option small { display:none }
+.modelRow .option:hover { color:var(--accent) }
+.modelRow select {
+  font:inherit;
+  font-size:13px;
+  color:#e0d6ff;
+  background:#16161d;
+  border:1px solid #484350;
+  border-radius:7px;
+  padding:0 6px;
+  height:34px;
+  cursor:pointer;
+}
+.modelRow select:hover { border-color:var(--accent) }

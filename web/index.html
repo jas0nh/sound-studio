@@ -10,6 +10,10 @@
   <body>
     <header>
       <div class="brand"><img src="logo.svg" alt="" />Sound Studio</div>
+      <nav class="workspaces" aria-label="工作区">
+        <button id="createTab" aria-controls="creation" aria-pressed="true"><i data-i="sliders-horizontal"></i>音乐创作</button>
+        <button id="scoreTab" aria-pressed="false" aria-controls="scoreWorkspace"><i data-i="audio-lines"></i>听音识谱</button>
+      </nav>
       <div class="actions">
         <button class="icon" id="undo" title="撤销 (⌘Z)" aria-label="撤销" disabled>
           <i data-i="undo-2"></i>
@@ -18,9 +22,6 @@
           <i data-i="redo-2"></i>
         </button>
         <span class="divider"></span>
-        <button id="scoreTab" title="听音识谱" aria-label="听音识谱" aria-pressed="false">
-          <i data-i="audio-lines"></i><span>听音识谱</span>
-        </button>
         <input hidden id="file" type="file" accept="audio/*" />
         <button id="import" title="导入本地音频" aria-label="导入音频">
           <i data-i="folder-open"></i><span>导入音频</span>
@@ -31,7 +32,7 @@
         </button>
       </div>
     </header>
-    <main>
+    <main id="creation">
       <section class="panel scene">
         <canvas id="waves" aria-label="音乐实时可视化"></canvas>
         <div class="sceneHead">
@@ -45,6 +46,7 @@
                 <i data-i="audio-lines"></i><span>本地合成器</span><i data-i="chevron-down"></i>
               </button>
               <button id="tempo">88 BPM</button>
+              <button id="arrange" title="编曲、乐器与氛围"><i data-i="sliders-horizontal"></i><span>编曲 / 氛围</span></button>
             </div>
           </div>
           <div class="row">
@@ -54,6 +56,7 @@
             </button>
           </div>
         </div>
+        <div id="layersBar" aria-label="当前编曲与氛围标签"></div>
         <div class="transport">
           <button id="play" aria-label="播放" title="播放 / 暂停 (空格)"><i data-i="play"></i></button>
           <button id="restart" class="icon" title="重新开始" aria-label="重新开始">
@@ -91,7 +94,7 @@
       <section class="panel chat">
         <div class="heading">
           <h2><i data-i="sparkles"></i>声音对话</h2>
-          <button id="model"><span>本地规则</span><i data-i="chevron-down"></i></button>
+          <button id="model"><span>快捷指令</span><i data-i="chevron-down"></i></button>
         </div>
         <div id="feed" role="log">
           <div class="welcome">
@@ -118,10 +121,9 @@
     </main>
     <section id="scoreWorkspace" hidden aria-label="听音识谱工作台">
       <div class="scoreToolbar">
-        <button id="backStudio" aria-label="返回声音工作台">‹ 返回声音工作台</button>
         <div class="scoreInput">
           <label for="scoreFrom">片段起点（秒）</label><input id="scoreFrom" type="number" value="0" min="0" step=".1" />
-          <label for="scoreMode">模式</label><select id="scoreMode"><option value="mono">单声部 60秒</option><option value="poly" selected>复音 10秒</option></select>
+          <label for="scoreMode">模式</label><select id="scoreMode"><option value="mono">单声部 60秒</option><option value="poly" selected>复音 60秒</option></select>
           <button id="scoreUseFile" disabled>使用当前音频 / 录音</button>
         </div>
         <span id="scoreHint" role="status">可在识谱页录制麦克风或导入本地音频。</span>

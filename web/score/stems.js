@@ -29,7 +29,7 @@ function resetTracks() {
 }
 
 function snapshot() {
-  return { buffer, notes, raw, multi, index, title: $('title').textContent }
+  return { buffer, notes, raw, multi, index, minConfidence, title: $('title').textContent }
 }
 
 function selectTrack(key) {
@@ -43,12 +43,16 @@ function selectTrack(key) {
   raw = track.raw
   multi = track.multi
   index = track.index
+  minConfidence = track.minConfidence ?? 0
+  $('minConf').value = minConfidence
+  $('minConfVal').textContent = Math.round(minConfidence * 100) + '%'
   $('title').textContent = track.title
   $('seek').max = buffer.duration
   $('right').value = Math.min(buffer.duration, val('right'))
   splitStatus.textContent = key === 'drums'
     ? '鼓点按瞬态和频段估算，同一时刻只标一种鼓件，请对照原音校对。'
     : '原音、回放与导出使用当前轨。切换轨道会保留校对结果。'
+  updateDiagnosis(key !== 'mix')
   msg('')
   render()
 }
@@ -87,25 +91,9 @@ function drumHits(samples, rate) {
 }
 
 async function accompaniment(audio, signal) {
-  const result = []
-  const rate = audio.sampleRate
-  // Include context on each side and assign notes by onset to avoid duplicates.
-  for (let offset = 0; offset < audio.length; offset += 8 * rate) {
-    signal.throwIfAborted()
-    const first = Math.max(0, offset - rate)
-    const last = Math.min(audio.length, offset + 9 * rate)
-    const clip = ctx.createBuffer(1, last - first, rate)
-    clip.copyToChannel(audio.getChannelData(0).subarray(first, last), 0)
-    const found = await poly(clip, percent => {
-      if (!signal.aborted) splitStatus.textContent = '伴奏识谱 · ' + (offset / rate) + ' 秒起 · ' + percent + '%'
-    }, signal)
-    for (const note of found) {
-      const start = note.start + first / rate
-      if (start < offset / rate || start >= offset / rate + 8 || start >= audio.duration) continue
-      result.push({ ...note, start, end: Math.min(audio.duration, note.end + first / rate) })
-    }
-  }
-  return result
+  return poly(audio, percent => {
+    if (!signal.aborted) splitStatus.textContent = '伴奏识谱 · ' + percent + '%'
+  }, signal)
 }
 
 async function splitAudio(signal) {

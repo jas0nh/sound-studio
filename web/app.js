@@ -1,3 +1,4 @@
+import { groupModels } from './modelGroups.js'
 import {
   initial,
   labels,
@@ -9,6 +10,11 @@ import {
   validate,
   interpret,
   supported,
+  equalValue,
+  INSTRUMENTS,
+  AMBIENCES,
+  MOODS,
+  PRESETS,
 } from './state.js'
 import { Studio } from './audio.js'
 import { animate } from './visual.js'
@@ -21,19 +27,22 @@ const names = {
   synth: '本地合成器',
   mrt: 'MRT2 Small',
   file: '本地音频',
-  local: '本地规则',
-  astra: 'Astra',
-  helium: 'Gemini Helium',
+  local: '快捷指令',
+  ark: 'Ark',
+  ollama: '本地千问',
+  agy: 'Gemini',
+  chatgpt: 'ChatGPT',
 }
 const dialog = $('dialog'),
   content = $('#content'),
   pad = $('#pad'),
   feed = $('#feed')
 const studio = new Studio(status, saveRecording)
-let state = { ...initial },
+let state = structuredClone(initial),
   prior = [],
   future = [],
   provider = 'local',
+  selection = {},
   config = {},
   chosen = false,
   toastTimer,
@@ -45,7 +54,9 @@ let recordingUrl,
   recordingInfo,
   fileName,
   busy = false,
-  waiting = false
+  waiting = false,
+  mrtPollTimer = null,
+  wantMrt = false
 function toast(msg) {
   clearTimeout(toastTimer)
   $('#toast').textContent = msg
@@ -103,6 +114,51 @@ for (const k of ['bass', 'mid', 'treble', 'space']) {
       '"></output></label>',
   )
 }
+function renderLayersBar() {
+  const bar = $('#layersBar')
+  if (!bar) return
+  bar.replaceChildren()
+  const addChip = (text, cls, title, onClick) => {
+    const el = document.createElement('button')
+    el.type = 'button'
+    el.className = 'chip ' + cls
+    el.textContent = text
+    el.title = title
+    el.onclick = onClick
+    bar.append(el)
+    return el
+  }
+  const openArrange = () => $('#arrange').click()
+  if (studio.engine !== 'file') {
+    if (state.mood && state.mood !== 'dreamy' && MOODS[state.mood]) {
+      addChip(MOODS[state.mood].label, 'mood', '点击调整曲风', openArrange)
+    }
+    for (const id of state.instruments || []) {
+      if (INSTRUMENTS[id]) addChip(INSTRUMENTS[id].label, '', '点击调整乐器', openArrange)
+    }
+  }
+  for (const id of state.ambience || []) {
+    if (AMBIENCES[id]) addChip(AMBIENCES[id].label + ' ' + state.ambienceLevel + '%', 'amb', '点击调整氛围', openArrange)
+  }
+  if (studio.engine !== 'file') {
+    for (const p of state.prompts || []) {
+      const chip = addChip(p.text, 'prompt', '点击移除自定义提示词', () => {
+        apply({ prompts: state.prompts.filter((item) => item.text !== p.text) })
+      })
+      const x = document.createElement('b')
+      x.textContent = '×'
+      chip.append(x)
+    }
+  }
+  if (!bar.childElementCount && studio.engine === 'file') {
+    const hint = document.createElement('button')
+    hint.type = 'button'
+    hint.className = 'chip'
+    hint.textContent = '＋ 叠加环境氛围'
+    hint.onclick = openArrange
+    bar.append(hint)
+  }
+}
 function render() {
   studio.update(state)
   for (const k of ['bass', 'mid', 'treble', 'space', 'volume', 'bpm']) {
@@ -117,7 +173,8 @@ function render() {
   $('#tempo').textContent = value('bpm', state.bpm)
   $('#tempo').hidden = studio.engine !== 'synth'
   $('#engine span').textContent = names[studio.engine]
-  $('#model span').textContent = names[provider]
+  $('#model span').textContent = modelLabel()
+  $('#model').title = modelLabel()
   $('#mute').innerHTML = icon(state.volume ? 'volume-2' : 'volume-x')
   pad.style.setProperty('--x', state.x + '%')
   pad.style.setProperty('--y', state.y + '%')
@@ -131,18 +188,19 @@ function render() {
   pad.inert = file
   $('#undo').disabled = !prior.length
   $('#redo').disabled = !future.length
+  renderLayersBar()
 }
-const different = (a, b) => Object.keys(a).some((k) => a[k] !== b[k])
+const different = (a, b) => Object.keys(a).some((k) => !equalValue(a[k], b[k]))
 function commit(before) {
   if (!different(before, state)) return
-  prior = [...prior.slice(-79), before]
+  prior = [...prior.slice(-79), structuredClone(before)]
   future = []
   version++
   render()
 }
 function apply(patch, save = true) {
-  const before = state
-  state = { ...state, ...validate(patch) }
+  const before = structuredClone(state)
+  state = { ...structuredClone(state), ...structuredClone(validate(patch)) }
   if (save) commit(before)
   else render()
 }
@@ -150,8 +208,8 @@ function travel(back) {
   const from = back ? prior : future,
     to = back ? future : prior
   if (!from.length) return false
-  to.push(state)
-  state = from.pop()
+  to.push(structuredClone(state))
+  state = structuredClone(from.pop())
   version++
   render()
   return true
@@ -278,6 +336,7 @@ function option(title, info, selected, action, disabled = false) {
     action()
   }
   content.append(el)
+  return el
 }
 $('#rename').onclick = () => {
   modal(
@@ -302,6 +361,210 @@ $('#tempo').onclick = () => {
   )
   slider($('#bpm'))
   render()
+}
+function renderArrangeModal() {
+  content.replaceChildren()
+  const addGroup = (title) => {
+    const g = document.createElement('div')
+    g.className = 'arrangeGroup'
+    const h = document.createElement('h3')
+    h.textContent = title
+    g.append(h)
+    content.append(g)
+    return g
+  }
+
+  // Style presets
+  const presetGroup = addGroup('曲风预设')
+  const presetGrid = document.createElement('div')
+  presetGrid.className = 'chipGrid'
+  for (const preset of PRESETS) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'chipToggle'
+    b.textContent = preset.name
+    b.setAttribute('aria-pressed', String(state.mood === preset.id))
+    b.onclick = () => {
+      apply(preset.patch)
+      renderArrangeModal()
+    }
+    presetGrid.append(b)
+  }
+  presetGroup.append(presetGrid)
+
+  // Instruments
+  const instGroup = addGroup('乐器声部（最多 8 种）')
+  const instGrid = document.createElement('div')
+  instGrid.className = 'chipGrid'
+  for (const [id, spec] of Object.entries(INSTRUMENTS)) {
+    const active = state.instruments.includes(id)
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'chipToggle'
+    b.textContent = spec.label
+    b.setAttribute('aria-pressed', String(active))
+    b.onclick = () => {
+      const next = active
+        ? state.instruments.filter((x) => x !== id)
+        : state.instruments.length < 8
+          ? [...state.instruments, id]
+          : state.instruments
+      apply({ instruments: next })
+      renderArrangeModal()
+    }
+    instGrid.append(b)
+  }
+  instGroup.append(instGrid)
+
+  // Ambience + level slider
+  const ambGroup = addGroup('环境氛围')
+  const ambGrid = document.createElement('div')
+  ambGrid.className = 'chipGrid'
+  for (const [id, spec] of Object.entries(AMBIENCES)) {
+    const active = state.ambience.includes(id)
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'chipToggle'
+    b.textContent = spec.label
+    b.setAttribute('aria-pressed', String(active))
+    b.onclick = () => {
+      const next = active ? state.ambience.filter((x) => x !== id) : [...state.ambience, id]
+      const patch = { ambience: next }
+      if (!active && state.ambienceLevel < 30) patch.ambienceLevel = 45
+      apply(patch)
+      renderArrangeModal()
+    }
+    ambGrid.append(b)
+  }
+  ambGroup.append(ambGrid)
+
+  const addRange = (parent, key, labelText, min, max) => {
+    const row = document.createElement('label')
+    row.className = 'arrangeSlider'
+    const name = document.createElement('span')
+    name.textContent = labelText
+    const input = document.createElement('input')
+    input.type = 'range'
+    input.id = 'arr_' + key
+    input.min = min
+    input.max = max
+    input.value = state[key]
+    input.setAttribute('aria-label', labelText)
+    const out = document.createElement('output')
+    out.textContent = value(key, state[key])
+    let before
+    input.oninput = () => {
+      before ??= structuredClone(state)
+      const val = Number(input.value)
+      out.textContent = value(key, val)
+      apply({ [key]: val }, false)
+    }
+    input.onchange = () => {
+      if (before) commit(before)
+      before = null
+    }
+    row.append(name, input, out)
+    parent.append(row)
+  }
+  addRange(ambGroup, 'ambienceLevel', '氛围强度', 0, 100)
+
+  // Custom MRT2 prompts
+  const promptGroup = addGroup('自由提示词（MRT2 实时混合，最多 4 条）')
+  const form = document.createElement('form')
+  form.className = 'promptForm'
+  const input = document.createElement('input')
+  input.type = 'text'
+  input.id = 'customPromptInput'
+  input.maxLength = 120
+  input.placeholder = '如：Japanese koto, bossa nova, warm brass…'
+  input.setAttribute('aria-label', '添加自定义提示词')
+  const addBtn = document.createElement('button')
+  addBtn.type = 'submit'
+  addBtn.className = 'primary'
+  addBtn.textContent = '+ 添加'
+  form.append(input, addBtn)
+  form.onsubmit = (e) => {
+    e.preventDefault()
+    const text = input.value.trim().slice(0, 120)
+    if (!text) return
+    const next = state.prompts.filter((p) => p.text.toLowerCase() !== text.toLowerCase())
+    if (next.length >= 4) next.pop()
+    next.push({ text, weight: 80 })
+    apply({ prompts: next })
+    renderArrangeModal()
+  }
+  promptGroup.append(form)
+  for (const p of state.prompts) {
+    const row = document.createElement('div')
+    row.className = 'promptRow'
+    const label = document.createElement('span')
+    label.textContent = p.text
+    const weightInput = document.createElement('input')
+    weightInput.type = 'range'
+    weightInput.min = 10
+    weightInput.max = 100
+    weightInput.value = p.weight
+    weightInput.setAttribute('aria-label', p.text + ' 权重')
+    const weightVal = document.createElement('small')
+    weightVal.textContent = p.weight + '%'
+    let before
+    weightInput.oninput = () => {
+      before ??= structuredClone(state)
+      const w = Number(weightInput.value)
+      weightVal.textContent = w + '%'
+      apply(
+        { prompts: state.prompts.map((item) => (item.text === p.text ? { ...item, weight: w } : item)) },
+        false,
+      )
+    }
+    weightInput.onchange = () => {
+      if (before) commit(before)
+      before = null
+    }
+    const del = document.createElement('button')
+    del.type = 'button'
+    del.textContent = '×'
+    del.setAttribute('aria-label', '移除 ' + p.text)
+    del.onclick = () => {
+      apply({ prompts: state.prompts.filter((item) => item.text !== p.text) })
+      renderArrangeModal()
+    }
+    row.append(label, weightInput, weightVal, del)
+    promptGroup.append(row)
+  }
+
+  // MRT2 sampling controls
+  const samplingGroup = addGroup('MRT2 生成控制')
+  addRange(samplingGroup, 'guidance', '贴合度', 1, 6)
+  addRange(samplingGroup, 'temperature', '变化度', 5, 20)
+
+  // Local synth sound bank selector
+  const bankGroup = addGroup('本地合成器音源')
+  const select = document.createElement('select')
+  select.id = 'studioSoundBank'
+  select.className = 'bankSelect'
+  select.setAttribute('aria-label', '本地合成器音源')
+  select.add(new Option('FluidR3 GM 真实采样（推荐 · 按需加载）', 'fluid'))
+  select.add(new Option('轻量波形合成（即时发声）', 'lite'))
+  select.value = studio.soundBank || 'fluid'
+  select.onchange = () => {
+    studio.setSoundBank?.(select.value)
+    hint.textContent = bankHint()
+  }
+  const bankHint = () =>
+    studio.soundBank === 'lite'
+      ? '轻量波形合成（即时发声，低内存）'
+      : studio.soundBankState === 'ready'
+        ? 'FluidR3 GM 本地采样已加载'
+        : 'FluidR3 GM 按需后台加载（加载完成前先用增强合成发声）'
+  const hint = document.createElement('small')
+  hint.style.color = 'var(--muted)'
+  hint.textContent = bankHint()
+  bankGroup.append(select, hint)
+}
+$('#arrange').onclick = () => {
+  modal('编曲与氛围')
+  renderArrangeModal()
 }
 function saveRecording(blob) {
   if (blob.size <= 44) {
@@ -362,10 +625,12 @@ function currentScoreSource() {
 }
 function updateScoreSource() {
   const source = currentScoreSource()
+  $('.scoreToolbar').hidden = !source
   $('#scoreUseFile').disabled = !source
   $('#scoreHint').textContent = source ? '可用：' + source.name + '。按起点截取所选模式允许的时长。' : '可在识谱页录制麦克风或导入本地文件。工作台输出可先录制混音。'
 }
 async function showScore(open) {
+  if (open === !scoreWorkspace.hidden) return
   if (open && (studio.recording || studio.saving)) {
     toast('请先结束并保存录制，再打开听音识谱。')
     return
@@ -392,10 +657,11 @@ async function showScore(open) {
     main.hidden = false
   }
   $('#scoreTab').setAttribute('aria-pressed', String(open))
-  for (const id of ['import', 'record', 'export', 'undo', 'redo']) $('#' + id).hidden = open
+  $('#createTab').setAttribute('aria-pressed', String(!open))
+  $('.actions').hidden = open
 }
-$('#scoreTab').onclick = () => showScore(scoreWorkspace.hidden)
-$('#backStudio').onclick = () => showScore(false)
+$('#scoreTab').onclick = () => showScore(true)
+$('#createTab').onclick = () => showScore(false)
 $('#scoreUseFile').onclick = async () => {
   const source = currentScoreSource()
   if (!source) return
@@ -406,7 +672,7 @@ $('#scoreUseFile').onclick = async () => {
     const audio = source.buffer || await studio.init().decodeAudioData(await source.blob.arrayBuffer())
     const rate = audio.sampleRate, start = Number($('#scoreFrom').value), poly = $('#scoreMode').value === 'poly'
     if (!Number.isFinite(start) || start < 0 || start >= audio.duration) throw Error('片段起点超出音频长度')
-    const first = Math.floor(start * rate), length = Math.min(audio.length - first, rate * (poly ? 10 : 60))
+    const first = Math.floor(start * rate), length = Math.min(audio.length - first, rate * 60)
     const pcm = new scoreFrame.contentWindow.Float32Array(length)
     // Preserve only the selected original audio fragment, downmix channels with equal gain.
     for (let ch = 0; ch < audio.numberOfChannels; ch++) {
@@ -423,6 +689,7 @@ $('#scoreUseFile').onclick = async () => {
 
 async function select(engine, force = false) {
   chosen = true
+  if (engine !== 'mrt') wantMrt = false
   if (studio.engine === engine && !force) return
   await run(async () => {
     const live = studio.playing
@@ -457,6 +724,7 @@ $('#file').onchange = async (e) => {
 async function refresh(auto) {
   try {
     config = await (await fetch('/api/config')).json()
+    if (config.mrt === 'local-only') config.lan = true
   } catch {
     config = {}
   }
@@ -466,47 +734,241 @@ async function refresh(auto) {
   }
   if (config.mrt === 'loading' && auto) setTimeout(() => refresh(true), 3000)
 }
+function pollMrt() {
+  clearTimeout(mrtPollTimer)
+  mrtPollTimer = setTimeout(async () => {
+    await refresh(false)
+    if (config.mrt === 'ready') {
+      if (wantMrt && studio.engine !== 'mrt') {
+        wantMrt = false
+        await select('mrt')
+        toast('MRT2 Small 已就绪，已切换为当前音源。')
+      } else if (wantMrt) {
+        wantMrt = false
+      } else {
+        toast('MRT2 Small 已就绪，可在音源菜单切换。')
+      }
+    } else if (config.mrt === 'loading') {
+      pollMrt()
+    } else {
+      wantMrt = false
+      toast('MRT2 Small 启动失败，请查看 .local/mrt.log。')
+    }
+  }, 2000)
+}
+async function startMrt() {
+  wantMrt = true
+  toast('正在启动 MRT2 Small，模型加载完成后将自动切换…')
+  try {
+    const response = await fetch('/api/mrt/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      wantMrt = false
+      toast(data.error || '未能启动 MRT2 Small，请检查本机服务。')
+      return
+    }
+    config.mrt = data.status
+    if (data.status === 'ready') {
+      wantMrt = false
+      await select('mrt')
+      toast('MRT2 Small 已就绪，已切换为当前音源。')
+    } else {
+      pollMrt()
+    }
+  } catch {
+    wantMrt = false
+    toast('未能启动 MRT2 Small，请检查本机服务。')
+  }
+}
 $('#engine').onclick = async () => {
   await refresh(false)
   modal('选择音源')
   const info = {
     ready: 'Magenta RealTime 2 · 本机生成 · 加权风格提示',
-    loading: '本机模型正在加载，请稍后重试',
-    failed: '模型加载失败，请检查服务日志',
+    loading: '正在启动并加载本机模型，就绪后自动切换…',
+    failed: '上次启动失败 · 点击重试（日志见 .local/mrt.log）',
     'local-only': '仅在运行 Sound Studio 的机器上可用',
   }
   option(
     names.mrt,
-    info[config.mrt] || '服务未启动 · 在项目中运行 npm run mrt',
+    info[config.mrt] || '服务未启动 · 点击启动本机 MRT2 Small',
     studio.engine === 'mrt',
-    () => select('mrt'),
-    config.mrt !== 'ready',
+    () => {
+      if (config.mrt === 'ready') select('mrt')
+      else if (config.mrt === 'loading') {
+        wantMrt = true
+        toast('MRT2 Small 正在加载，就绪后将自动切换…')
+        pollMrt()
+      } else startMrt()
+    },
+    config.mrt === 'local-only',
   )
   option(names.synth, 'Web Audio · 实时合成 · 可调 BPM', studio.engine === 'synth', () => select('synth'))
   if (studio.file) option(names.file, fileName, studio.engine === 'file', () => select('file'))
   else option('导入本地音频', '只在本机解码，可循环播放及调节音色', false, () => $('#file').click())
 }
-$('#model').onclick = async () => {
-  await refresh(false)
-  modal('对话模型', '<p>云端模型会收到本条文字和当前参数，音频只在本机处理。密钥在服务端 .env 中配置。</p>')
-  for (const k of ['local', 'astra', 'helium']) {
-    const info =
-      k === 'local'
-        ? '中文关键词解析 · 无需密钥'
-        : config.models?.[k] +
-          ' · ' +
-          (config[k] ? '已配置' : k === 'astra' ? '需 OPENAI_API_KEY' : '需 GEMINI_API_KEY')
-    option(
-      names[k],
-      info,
-      provider === k,
-      () => {
-        provider = k
-        render()
-      },
-      k !== 'local' && !config[k],
-    )
+async function signIn() {
+  const popup = window.open('about:blank', '_blank')
+  if (!popup) return toast('请允许打开登录窗口后重试。')
+  popup.opener = null
+  try {
+    const response = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' } })
+    if (!response.ok) throw Error()
+    popup.location.replace((await response.json()).url)
+    toast('完成授权后，请在模型菜单中选择 ChatGPT。')
+  } catch {
+    popup.close()
+    toast('未能启动授权，请从本机打开工作台。')
   }
+}
+
+async function signOut() {
+  const response = await fetch('/api/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' } })
+  if (!response.ok) return toast('退出失败，请重试。')
+  if (provider === 'chatgpt') provider = 'local'
+  render()
+  toast('已断开本机 ChatGPT 会话。')
+}
+
+function levelTitle(level) {
+  if (!level) return '默认'
+  return level === 'xhigh' ? 'XHigh' : level[0].toUpperCase() + level.slice(1)
+}
+
+function modelLabel() {
+  if (provider === 'local') return names.local
+  const label = selection[provider].label
+  if (provider === 'ollama') return label.split('-dflash')[0]
+  return label.startsWith(names[provider] + ' ') ? label : names[provider] + ' · ' + label
+}
+
+function services() {
+  modal('选择服务', config.lan ? '<p>局域网仅支持快捷指令。</p>' :
+    '<p>云端服务会收到指令和混音参数。千问和快捷指令在本机运行。</p>')
+  const hints = { ollama: '千问 4 · Ollama 离线推理', ark: 'Ark Connector', chatgpt: config.chatgpt ? '已登录' : '登录并授权套餐', agy: 'Antigravity' }
+  if (!config.lan && config.ark !== undefined) {
+    for (const key of ['ark', 'chatgpt', 'agy', 'ollama']) {
+      const enabled = key === 'chatgpt' || config[key]
+      const info = enabled ? selection[key]?.label || hints[key] : '未启用'
+      const button = option(names[key], info, provider === key, null, !enabled)
+      button.classList.add('service')
+      button.onclick = () => chooseModel(key)
+    }
+  }
+  option(names.local, '关键词匹配 · 不调用模型', provider === 'local', () => {
+    provider = 'local'
+    render()
+  })
+}
+
+async function chooseModel(key) {
+  modal(names[key], '<button class="modelBack">‹ 返回服务列表</button>')
+  $('.modelBack').onclick = services
+  if (key === 'chatgpt' && !config.chatgpt) {
+    option('使用 ChatGPT 登录', '授权后在 macOS 钥匙串中保留登录', false, signIn)
+    return
+  }
+  const list = document.createElement('div')
+  list.className = 'modelList'
+  list.textContent = '正在获取模型…'
+  content.append(list)
+  if (key === 'chatgpt') option('退出 ChatGPT', '清除本机登录和钥匙串中的会话', false, signOut)
+  try {
+    const response = await fetch('/api/models/' + key)
+    const models = await response.json()
+    if (!response.ok) throw Error(models.error)
+    if (!list.isConnected || !dialog.open) return
+    if (!models.length) throw Error('服务未返回可用模型。')
+    list.replaceChildren()
+    const search = document.createElement('input')
+    search.type = 'search'
+    const groups = groupModels(key, models)
+    search.placeholder = '搜索 ' + groups.length + ' 个模型'
+    search.setAttribute('aria-label', '搜索模型')
+    list.before(search)
+    if (groups.some(group => group.variants.length > 1 || group.variants[0].model.efforts?.length)) {
+      const guide = document.createElement('small')
+      guide.textContent = '点击模型即可使用，右侧可直接切换思考强度。'
+      list.before(guide)
+    }
+    const draw = () => {
+      const term = search.value.trim().toLowerCase()
+      list.replaceChildren()
+      for (const group of groups) {
+        const {variants, defaultId} = group
+        const matches = variants.filter(({model}) =>
+          (model.label + ' ' + model.id).toLowerCase().includes(term))
+        if (!matches.length) continue
+        const selected = matches.find(v => v.model.id === selection[key]?.id)
+        const active = selected || matches.find(v => v.model.id === defaultId) || matches[0]
+        const choose = item => {
+          selection[key] = item
+          provider = key
+          render()
+        }
+        const { efforts, defaultEffort } = active.model
+        const currentEffort = selected && selection[key].effort
+        const effort = efforts?.includes(currentEffort) ? currentEffort : defaultEffort
+        const withEffort = value => value
+          ? { ...active.model, effort: value, label: group.label + ' · ' + levelTitle(value) }
+          : active.model
+        const adjustable = variants.length > 1 || efforts?.length
+        const button = option(adjustable ? group.label : active.model.label,
+          adjustable ? '' : active.model.id, Boolean(selected) && provider === key,
+          () => choose(withEffort(effort)))
+        if (!adjustable) {
+          list.append(button)
+          continue
+        }
+        const row = document.createElement('div')
+        row.className = 'modelRow'
+        const select = document.createElement('select')
+        select.setAttribute('aria-label', group.label + ' 思考强度')
+        if (efforts) {
+          if (!defaultEffort) select.add(new Option('默认', ''))
+          for (const level of efforts) select.add(new Option(levelTitle(level), level))
+          select.value = effort || ''
+        } else {
+          for (const {model, level} of variants) select.add(new Option(levelTitle(level), model.id))
+          select.value = active.model.id
+        }
+        select.onchange = () => {
+          choose(efforts ? withEffort(select.value) : variants.find(v => v.model.id === select.value).model)
+          dialog.close()
+        }
+        row.append(button, select)
+        list.append(row)
+      }
+      if (!list.childElementCount) list.textContent = '没有匹配的模型'
+      list.scrollTop = 0
+      if (!term) {
+        const focusId = selection[key]?.id || (key === 'agy' ? 'gemini-helium-high' : null)
+        const index = groups.findIndex(group => group.variants.some(v => v.model.id === focusId))
+        if (index >= 0) list.children[index].scrollIntoView({block:'nearest'})
+      }
+    }
+    search.oninput = draw
+    draw()
+  } catch (e) {
+    list.textContent = e.message || '读取模型失败，请返回重试。'
+  }
+}
+
+$('#model').onclick = async () => {
+  await defaultReady
+  await refresh(false)
+  if (!config.chatgpt) {
+    delete selection.chatgpt
+    if (provider === 'chatgpt') {
+      provider = 'local'
+      render()
+    }
+  }
+  services()
 }
 
 function message(text, user = false, details = '') {
@@ -525,8 +987,38 @@ function message(text, user = false, details = '') {
   feed.scrollTop = feed.scrollHeight
   return el
 }
+async function initialModel() {
+  if (!['127.0.0.1', 'localhost'].includes(location.hostname)) return
+  try {
+    const response = await fetch('/api/models/ollama')
+    if (!response.ok) return
+    const models = await response.json()
+    const model = models.find(item => item.id === 'qwen4:35b-a3b-dflash2-nvfp4') || models[0]
+    if (!model) return
+    selection.ollama = model
+    provider = 'ollama'
+    render()
+  } catch {
+    // Keep offline commands available when Ollama is unreachable.
+  }
+}
+
+async function showQwenStatus(pending, model) {
+  while (pending.isConnected) {
+    try {
+      const response = await fetch('/api/ollama/loaded')
+      const ready = response.ok && (await response.json()).includes(model)
+      if (!pending.isConnected) return
+      pending.lastChild.textContent = ready ? '千问 4 正在调整…' : '正在加载千问 4，首次启动可能需要几十秒…'
+      if (ready) return
+    } catch { /* Ollama can pause status requests during a cold start. */ }
+    await new Promise(resolve => setTimeout(resolve, 800))
+  }
+}
+
 let repeat = ''
 async function ask(text) {
+  await defaultReady
   if (waiting || !text.trim()) return
   $('textarea').value = ''
   message(text, true)
@@ -540,10 +1032,15 @@ async function ask(text) {
     return message(studio.playing ? '已开始播放。' : '播放已暂停。')
   }
   if (/^再(来)?(多)?一(点|些|次)$/.test(command) && repeat) text = repeat
-  const pending = message('正在调整…')
+  const pending = message(provider === 'ollama' ? '正在准备千问 4…' : '正在调整…')
+  pending.setAttribute('role', 'status')
+  if (provider === 'ollama') showQwenStatus(pending, selection.ollama.id)
   const snapshot = state,
     epoch = version,
-    model = provider
+    service = provider,
+    model = selection[provider]?.id,
+    effort = selection[provider]?.effort,
+    label = modelLabel()
   waiting = true
   $('#send').disabled = true
   try {
@@ -553,14 +1050,14 @@ async function ask(text) {
       const response = await fetch('/api/command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, state, engine: studio.engine, provider: model }),
+        body: JSON.stringify({ message: text, state, engine: studio.engine, provider: service, model, effort }),
       })
       const data = await response.json()
       if (!response.ok) throw Error(data.error)
       patch = validate(data.patch)
       skipped = data.skipped
     } catch (e) {
-      if (model !== 'local') throw e
+      if (service !== 'local') throw e
       patch = interpret(text, snapshot)
       for (const k of Object.keys(patch))
         if (!supported(studio.engine, k)) {
@@ -571,18 +1068,18 @@ async function ask(text) {
     pending.remove()
     if (epoch !== version || snapshot !== state) return message('等待期间参数已改变，这条指令未应用。')
     const keys = Object.keys(patch)
-    const note = skipped.length
-      ? '当前音源不支持' +
-        [
-          skipped.includes('bpm') ? '精确调速' : '',
-          skipped.some((k) => k === 'x' || k === 'y') ? '风格混合' : '',
-        ]
-          .filter(Boolean)
-          .join('和') +
-        '。'
-      : ''
+    const skippedNames = []
+    if (skipped.includes('bpm')) skippedNames.push('精确调速')
+    if (skipped.some((k) => k === 'x' || k === 'y')) skippedNames.push('风格混合')
+    if (skipped.includes('guidance')) skippedNames.push('提示词贴合度')
+    if (skipped.some((k) => ['mood', 'instruments', 'prompts', 'temperature'].includes(k)))
+      skippedNames.push('编曲与风格')
+    const note = skippedNames.length ? '当前音源不支持' + [...new Set(skippedNames)].join('、') + '。' : ''
     if (!keys.length)
-      return message(note || '没有可应用的变化。可以试试“更空灵一点”“低频 -3 dB”或“空间调到 60%”。')
+      return message(
+        note ||
+          '没有可应用的变化。可以试试“加一把大提琴”“加一点雨声”“换成电影史诗风格”“更空灵一点”或“低频 -3 dB”。',
+      )
     apply(patch)
     repeat = text
     const details = keys
@@ -590,13 +1087,14 @@ async function ask(text) {
       .map((k) => labels[k] + ' ' + value(k, state[k]))
       .join(' · ')
     const mix = keys.some((k) => k === 'x' || k === 'y')
+    const arranged = keys.some((k) => ['mood', 'instruments', 'ambience', 'prompts'].includes(k))
     const direction = genres[weights(state).indexOf(Math.max(...weights(state)))]
     message(
-      (mix ? '风格已调到以' + direction + '为主。' : '已更新混音。') +
+      (arranged ? '已同步更新编曲与氛围。' : mix ? '风格已调到以' + direction + '为主。' : '已更新混音。') +
         note +
         (studio.playing ? '' : '点播放试听。'),
       false,
-      [names[model], details, mix ? pad.title : ''].filter(Boolean).join(' · '),
+      [label, details, mix ? pad.title : ''].filter(Boolean).join(' · '),
     )
   } catch (e) {
     pending.remove()
@@ -628,6 +1126,7 @@ $('textarea').onkeydown = (e) => {
 }
 render()
 transport()
+const defaultReady = initialModel()
 refresh(true)
 animate(studio, () => {
   $('#time').textContent = clock(studio.elapsed)
